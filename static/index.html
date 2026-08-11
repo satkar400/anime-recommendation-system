@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AniRec — Anime Recommendations</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="#/" class="brand" data-nav="home">AniRec</a>
+  <div class="searchwrap">
+    <input id="search-input" type="search" placeholder="Search anime..." autocomplete="off" aria-label="Search">
+    <div id="search-results" class="search-results hidden"></div>
+  </div>
+  <nav class="nav">
+    <a href="#/" data-nav="home">Home</a>
+    <a href="#/survey" data-nav="survey">Survey</a>
+  </nav>
+</header>
+<main id="view" class="view"></main>
+<div id="chat-root"></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/js/config.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/views/home.js"></script>
+<script src="/js/views/survey.js"></script>
+<script src="/js/views/anime.js"></script>
+<script src="/js/components/search.js"></script>
+<script src="/js/components/chat.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

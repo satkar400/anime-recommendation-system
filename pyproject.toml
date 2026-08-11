@@ -1,0 +1,22 @@
+[project]
+name = "rec-sys"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi[standard]>=0.141.1",
+    "implicit>=0.7.3",
+    "lightgbm>=4.7.0",
+    "numpy>=2.4.6",
+    "polars-lts-cpu>=1.33.1",
+    "pydantic>=2.13.4",
+    "python-dotenv>=1.0.0",
+    "scikit-learn>=1.9.0",
+    "torch>=2.13.0",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.3.0",
+]

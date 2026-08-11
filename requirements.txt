@@ -1,0 +1,14 @@
+# Runtime dependencies for the Docker image.
+# torch is NOT listed here: it is installed separately in the Dockerfile from
+# the CPU-only index (the similarity-matrix pickle stores torch tensors, but
+# the CPU wheels keep the image ~2 GB smaller than the default CUDA build).
+# Local development uses `uv sync` instead (see pyproject.toml).
+fastapi[standard]==0.141.1
+httpx==0.28.1
+implicit==0.7.3
+lightgbm==4.7.0
+numpy==2.4.6
+polars-lts-cpu==1.33.1
+pydantic==2.13.4
+python-dotenv==1.2.2
+scikit-learn==1.9.0
