@@ -4,6 +4,11 @@ Real-time personalized anime recommendations (ALS + content similarity + LightGB
 with a minimal vanilla-JS frontend: survey-based cold start with CSV import/export,
 interaction tracking, and an anime-only chatbot (Groq / Grok / OpenAI).
 
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/2eac225c-4144-4fbf-90a7-80e9de3a73b7" width="400" controls></video>
+</div>
+
+
 > The FastAPI backend serves the vanilla-JS frontend from the same origin, so
 > cookies and `/api/*` calls need no proxy or CORS configuration.
 
