@@ -25,6 +25,8 @@ SESSION_COOKIE = "recsys_session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
 
 # ------------------------------------------------------------------ app state
+
+
 reco: RecommenderService | None = None
 sessions: SessionStore | None = None
 chat: ChatService | None = None
@@ -32,6 +34,12 @@ chat: ChatService | None = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
+    '''
+    Loading Machine Learning artifacts: data, als_model, lightgbm_reranker 
+    and similarity matrix
+    '''
+
     global reco, sessions, chat
     logger.info("Loading machine-learning artifacts (this happens once)...")
     try:

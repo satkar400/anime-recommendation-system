@@ -25,6 +25,9 @@ class data_config:
     default_user: int = 310000
 
     def validate(self) -> None:
+        '''
+        Ensuring that all the required files are present and are available in the directory
+        '''
         missing = [
             str(p)
             for p in (self.dataframe, self.similarity_matrix, self.als_model,

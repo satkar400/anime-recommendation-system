@@ -2,6 +2,9 @@
 
 import numpy as np
 import polars as pl
+import cProfile
+import pstats
+from io import StringIO
 
 from src.config.config import data_config
 from src.utils.logging import logger
@@ -284,3 +287,23 @@ def joblib_load(path):
     import joblib
     with open(path, "rb") as f:
         return joblib.load(f)
+
+def main() -> None:
+    RecommenderService()
+
+if __name__ == "__main__":
+    # Run the profiler
+    profiler = cProfile.Profile()
+    profiler.enable()
+    main()
+    profiler.disable()
+
+    # Process stats
+    stats = pstats.Stats(profiler)
+    stats.strip_dirs()       # Remove directory paths for clean reading
+    stats.sort_stats('cumtime') # Sort by total time spent in function & subfunctions
+
+    # Filter and print only useful application calls (excluding python built-ins/site-packages)
+    # Adjust the restriction string (e.g., your module name or filename) as needed
+    print("--- Top Bottlenecks Requiring Work ---")
+    stats.print_stats(50)    # Shows top 10 most expensive calls
