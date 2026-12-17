@@ -19,5 +19,4 @@ logs/
 .vscode/
 .idea/
 .DS_Store
-notebooks/
-smoke_test.py
+artifacts/
