@@ -1,193 +1,204 @@
 # Anime Recommendation System
 
-Real-time personalized anime recommendations (ALS + content similarity + LightGBM)
-with a minimal vanilla-JS frontend: survey-based cold start with CSV import/export,
-interaction tracking, and an anime-only chatbot (Groq / Grok / OpenAI).
+Hybrid anime recommender with a FastAPI inference layer and a vanilla-JS frontend.  
+Recommendations are produced from precomputed candidate signals (ALS / embedding / metadata / popularity) and ranked by a **LightGBM LambdaRank reranker**.
 
-<div align="center">
-  <video src="https://github.com/user-attachments/assets/2eac225c-4144-4fbf-90a7-80e9de3a73b7" width="400" controls></video>
-</div>
+## Architecture
 
-
-> The FastAPI backend serves the vanilla-JS frontend from the same origin, so
-> cookies and `/api/*` calls need no proxy or CORS configuration.
-
-## Project layout
-
-```
-├── main.py                    # FastAPI app: routes, CORS, session cookies, static mount
-├── src/
-│   ├── config/config.py       # paths (repo-relative), blend weights, artifact validation
-│   ├── services/
-│   │   ├── recommender.py     # single engine: loads artifacts once, prebuilt maps,
-│   │   │                      # vectorized scoring, personalized blending
-│   │   └── chat.py            # LLM tool-calling chatbot (grok/openai) + rule fallback
-│   ├── session.py             # in-memory per-session profiles, incremental feedback, reset
-│   └── utils/                 # logging + custom exceptions
-├── static/                    # dependency-free SPA (hash router, no build step)
-│   ├── index.html
-│   ├── css/style.css
-│   └── js/  (config, api, app, views/{home,survey,anime}, components/{search,chat})
-├── artifacts/                 # ML artifacts (tracked via git-lfs)
-├── Dockerfile                 # runtime image (Python 3.11, CPU-only torch)
-├── requirements.txt           # pinned runtime deps for the Docker image
-├── .gitattributes             # git-lfs config for artifacts/*
-└── smoke_test.py              # end-to-end API verification
-```
-
-## Run locally
-
-```bash
-uv sync            # install deps from pyproject.toml
-uv run uvicorn main:app --reload
-```
-
-Open http://127.0.0.1:8000 — Swagger/OpenAPI docs at `/docs`.
-
-## Chatbot (Groq / Grok / OpenAI)
-
-Copy `.env.example` to `.env` and set a key:
-
-```bash
-# Groq (also hosts Grok + Llama models) — keys start with "gsk_"
-CHAT_PROVIDER=groq
-GROQ_API_KEY=gsk-...
-
-# or OpenAI
-# CHAT_PROVIDER=openai
-# LLM_API_KEY=sk-...
-
-# or Grok / xAI — keys start with "xai-"
-# CHAT_PROVIDER=grok
-# GROK_API_KEY=xai-...
+```text
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ Browser (static frontend)                                                   │
+│  static/index.html + css/styles.css + js/app.js                             │
+│  - Home/onboarding + Skip (region/random fallback)                          │
+│  - Catalog search/filter + anime detail                                     │
+│  - Reranked recommendations + model scores + explanations + metrics panel   │
+│  - Watched/rated history (localStorage) + personalized recs                 │
+│  - Evaluation dashboard                                                      │
+│  - Bottom chatbot widget (scoped)                                           │
+└───────────────┬─────────────────────────────────────────────────────────────┘
+                │ HTTP JSON (/api/*) + static files
+┌───────────────▼─────────────────────────────────────────────────────────────┐
+│ FastAPI app (src/app.py, main.py)                                           │
+│  - serves frontend (/) and /static                                          │
+│  - REST endpoints for home/catalog/detail/recs/session/eval/chat            │
+│  - in-memory session store (SESSIONS) + client localStorage session state   │
+└───────────────┬─────────────────────────────────────────────────────────────┘
+                │ calls
+┌───────────────▼─────────────────────────────────────────────────────────────┐
+│ Recsys modules (src/recsys/)                                                │
+│  loader.py      -> load/cache artifacts, indexes, optional ALS/FAISS        │
+│  recommender.py -> seed recs, watched personalization, scoring, explanations│
+│  metrics.py     -> batch metrics + evaluation payload                       │
+│  chatbot.py     -> scoped intent routing + grounded local answers           │
+└───────────────┬─────────────────────────────────────────────────────────────┘
+                │ reads
+┌───────────────▼─────────────────────────────────────────────────────────────┐
+│ artifacts/                                                                  │
+│  anime_data.parquet                  catalog metadata (10,328 anime)        │
+│  top30_for_10333_animes.parquet      candidate+feature table (all seeds)    │
+│  animes_2969..parquet                in-train seed candidate pool           │
+│  animes_7359.parquet                 holdout seed candidate pool            │
+│  embedding_recommendations.parquet   embedding candidates (reference)        │
+│  lgb_reranker_model.txt              LightGBM LambdaRank booster            │
+│  reranker_metadata.json              feature order + val metrics + hparams  │
+│  id_mappings.pkl                     mal_id <-> idx mapping                 │
+│  als_model_dec_26.pkl                ALS model (optional runtime load)      │
+│  anime_bge_dec_26.index              FAISS BGE index (optional runtime load) │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Optional overrides: `LLM_BASE_URL`, `LLM_MODEL`. The chat bar **only answers
-anime/manga questions** and politely declines anything else. Without a key it
-falls back to a rule-based responder (`recommend similar to X`, `rate X 8`,
-`what's popular`).
+## Data / Artifact Contracts
 
-## Survey
-
-- Add watched anime + score 1–10 (or **Skip**).
-- The list persists server-side — editing the survey again restores your ratings.
-- **Export CSV** / **Import CSV** (`mal_id,title,score`) for easy backup/transfer.
-- **Reset** clears your survey and recommendation history (`POST /api/reset`).
-
-## API
-
-| Method | Endpoint | Purpose |
+| Artifact | Used for | Key fields |
 |---|---|---|
-| GET  | `/` | SPA frontend |
-| GET  | `/api/health` | status + session count |
-| GET  | `/api/search?q=&limit=` | title autocomplete |
-| GET  | `/api/anime/{mal_id}` | anime info + 10 related; records `anime_view` |
-| POST | `/api/survey` | `{items:[{mal_id\|title, score}]}` → builds profile + 15 recs |
-| GET  | `/api/recommendations?limit=` | personalized feed (20 on the landing page) |
-| POST | `/api/recommend` | legacy title-based recs |
-| POST | `/api/events` | record implicit feedback (`anime_view`, `anime_click`, …) |
-| GET  | `/api/profile` | session profile state (includes rated titles) |
-| POST | `/api/reset` | clear the session's survey + interaction history |
-| POST | `/api/chat` | chatbot (Grok/OpenAI or rule-based) |
+| `anime_data.parquet` | Catalog/detail/search/cards | `mal_id,title,synopsis,genres,source,genre_source,popularity,url,image_url` (+ genre/source one-hot columns) |
+| `top30_for_10333_animes.parquet` | Default candidate pool (all seeds) | `seed_anime_id,candidate_anime_id,genre_jaccard,shared_genre_count,seed_pop,cand_pop,pop_diff,label,weighted_score,als_score,metadata_encoding_score,embedding_score` |
+| `animes_2969..parquet` | Candidate pool for in-train seeds (notebook routing) | same schema as above |
+| `animes_7359.parquet` | Candidate pool for holdout seeds (notebook routing) | same schema as above |
+| `lgb_reranker_model.txt` | Final ranking score | LightGBM booster (131 trees) |
+| `reranker_metadata.json` | Inference feature order + eval metadata | `feature_cols`, `validation_metrics` (NDCG@5/10), `training_rows/groups`, `hyperparameters` |
+| `id_mappings.pkl` | ALS/embedding id alignment | `mal_to_idx`, `idx_to_mal` (10,328 contiguous ids) |
+| `als_model_dec_26.pkl` | Optional watched-user ALS personalization | pickled `implicit` ALS model (`model.item_factors/user_factors`) |
+| `anime_bge_dec_26.index` | Optional semantic chatbot retrieval | FAISS FlatIP index (10,328 x 768, BGE-base) |
 
-Profiles are anonymous, cookie-keyed, and held **in-memory** (reset on restart).
+Reranker feature order (must match inference):  
+`genre_jaccard, shared_genre_count, seed_pop, cand_pop, pop_diff, weighted_score, als_score, metadata_encoding_score, embedding_score`.
 
-## Deploying on Oracle Cloud
+## Detailed Data & Function Flow
 
-The whole app (frontend + API) runs in one Docker container on an OCI Compute
-instance. The ~400 MB ML artifacts live in `artifacts/` and are stored with
-**git-lfs**, so a normal `git clone` pulls everything you need.
+### 1. Startup / Artifact Loading
+1. `main.py` runs `uvicorn src.app:app`.
+2. FastAPI lifespan calls `load_artifacts()` (`src/recsys/loader.py`).
+3. `load_artifacts()` loads and caches a singleton `Artifacts` object:
+   - reads parquet files via Polars (`anime_data`, top30, 2969, 7359),
+   - loads LightGBM booster + `reranker_metadata.json`,
+   - loads `id_mappings.pkl`,
+   - builds indexes: `anime_by_mal` (mal_id -> card/detail dict), genre/source option lists, seed-id sets (`2969/7359/all`),
+   - optionally loads ALS pickle and FAISS index/embedder (`_safe_load_als`, `_safe_load_faiss`) with graceful fallback to `None`.
+4. All API handlers call `load_artifacts()` and reuse the cached object.
 
-### 1. Provision the VM
+### 2. Home / Cold-Start Flow
+Frontend (`static/js/app.js`):
+1. `initHome()` calls `GET /api/health` for catalog/seed stats and `GET /api/home?limit=40`.
+2. UI renders onboarding form (genre chips, mood, source, optional seed anime picker) and popular starter grid.
+3. User actions:
+   - **Get my recommendations**: collects selected genres/mood/source (+ optional seed pick) -> `GET /api/home?seed_genres=...&seed_mood=...&seed_source=...`.
+   - **Skip**: browser tries `navigator.geolocation`; on success/failure falls back to locale/timezone region (`getRegionFromLocale()` / rough coord box) -> `GET /api/home?skip=true&region=...`.
 
-- Create a Compute instance (e.g. **Ubuntu 24.04**). Pick an **x86_64** shape
-  (Intel/AMD — e.g. `VM.Standard.E4.Flex`, `VM.Standard.E5.Flex`); the CPU wheels
-  for `polars-lts-cpu`, `implicit` and `lightgbm` are x86_64 only, so **avoid the
-  Ampere ARM shapes**.
-- Pick at least **8 GB RAM** (the 298 MB similarity matrix plus the models load
-  into RAM; 4 GB is tight).
-- SSH in with your key.
+Backend (`GET /api/home` in `src/app.py`):
+1. Builds onboarding options from catalog (`genres/sources/moods`).
+2. Selection priority:
+   - if genres/mood/source provided: filter catalog by genre/source, sort by popularity => `mode=personalized`;
+   - else if `skip=true` and region known: `_region_popular()` applies region->genre proxy then popularity sort => `mode=regional_popularity` (labeled as proxy);
+   - else if `skip=true` and no region: random 40 from catalog => `mode=random_fallback`;
+   - else default: global popularity.
+3. Always includes `random_fallback` (random 40) for client-side resilience.
+4. Returns `{mode,label,items,random_fallback,onboarding_options,notes}`.
 
-### 2. Open port 8000
+### 3. Catalog Search & Anime Detail
+- `GET /api/anime?q=&genre=&source=&sort=&limit=&offset=` filters/sorts `anime_data` and returns card rows (truncated synopsis).
+- Frontend search box debounces input, shows dropdown results; Enter applies grid filter; clicking a result opens detail.
+- `GET /api/anime/{mal_id}` returns full catalog row for the detail hero (image, synopsis, genres/source, popularity, MAL URL/ID).
+- `openAnime(malId)` stores the selected anime in state, pushes it into local history (`localStorage`) and syncs session to backend.
 
-- **OCI security list**: in the VCN → Security Lists → your list → Add Ingress
-  Rule: Source CIDR `0.0.0.0/0`, IP protocol **TCP**, destination port **8000**.
-- **VM firewall** (Ubuntu):
-  ```bash
-  sudo ufw allow 8000/tcp
-  ```
+### 4. Recommendation Flow (Core Reranker)
+Endpoint: `GET /api/recommendations/{mal_id}?top_n=`
 
-### 3. Install Docker and git-lfs on the VM
+`recommend_for_seed()` (`src/recsys/recommender.py`):
+1. Resolves seed card from `anime_by_mal`.
+2. Selects candidate pool via `Artifacts.get_candidates(seed_mal_id)`:
+   - seed in `2969` train pool -> `animes_2969..parquet` rows for seed
+   - seed in `7359` holdout pool -> `animes_7359.parquet` rows for seed
+   - else fallback -> `top30_for_10333_animes.parquet` rows for seed
+3. Builds feature matrix in exact metadata order: `cand_df.select(feature_cols).to_numpy()`.
+4. Scores candidates with LightGBM: `booster.predict(X)` -> `rerank_score`.
+5. Sorts by `rerank_score` (desc), then `weighted_score`; returns top N.
+6. For each recommendation, returns:
+   - anime card metadata (title/image/synopsis/genres/url/id),
+   - `model_scores`: `reranker_score`, `weighted_score`, `als_score`, `metadata_encoding_score`, `embedding_score`, `genre_jaccard`, `shared_genre_count`,
+   - `why` feature values (genre overlap, popularity context),
+   - `explanation` text from `explain_recommendation()` (genre overlap + strongest model signals + popularity relation + reranker score).
+7. Computes batch metrics via `compute_batch_metrics()`:
+   - avg genre Jaccard vs seed,
+   - avg shared genres vs seed,
+   - avg pairwise genre Jaccard within list / diversity (`1 - avg_pairwise_jaccard`),
+   - reranker score mean and spread,
+   - novelty proxy from popularity rank.
+8. Frontend renders score pills, explanations, and the metrics panel.
+
+### 5. Session, History, Watched Scores, Personalization
+Frontend state (persisted in localStorage):
+- `anirec_session_id`, `anirec_watched` (`[{mal_id,title,image_url,score}]`), `anirec_history`, `anirec_clicks`, `anirec_searches`.
+
+Flow:
+1. User opens anime -> added to visited history/clicks.
+2. User sets score (1-10) and clicks "Mark watched" -> watched entry upserted locally.
+3. Frontend syncs session to backend (`POST /api/recommendations/session`).
+4. "My List" / Refresh personal recs calls `POST /api/recommendations/session` with watched scores.
+
+Backend personalization (`recommend_for_watched()`):
+1. Validates watched items and computes confidence: `confidence = 0` if score <= 4 else `1 + alpha*(score-4)` (alpha=1).
+2. For each watched seed, gets reranker-ranked candidates (`recommend_for_seed`, top 30) and aggregates into a candidate map:
+   - excludes already-watched ids,
+   - adds `confidence * rerank_score` to personalized score,
+   - tracks support count and keeps best explanation/score payload.
+3. Optional ALS blend (`_als_recommend_for_watched()`): if ALS model + scipy/implicit runtime available, builds a user CSR vector from confident watched items (using `mal_to_idx`), calls `model.recommend(..., recalculate_user=True, filter_already_liked_items=True)`, maps item idx -> mal_id via `idx_to_mal`, and adds a small ALS score blend.
+4. Ranks aggregated candidates, returns personalized list + batch metrics; also stores session payload in in-memory `SESSIONS`.
+5. Frontend renders personalized recs and metrics.
+
+### 6. Evaluation Metrics
+Endpoint: `GET /api/evaluation` (`src/recsys/metrics.py`).
+- Reads reranker metadata (`val_ndcg@5/10`, best iteration, training rows/groups, hyperparameters, feature list).
+- Extracts LightGBM feature importance (gain/split) mapped by feature order.
+- Computes artifact-backed dataset stats (candidate rows/seeds, label counts, score min/mean/max).
+- Returns notebook-recorded baseline comparison table (Text Embedding, Metadata Encoding, ALS, Blended RRF; 419 queries) and metric definitions.
+- Frontend renders cards/tables/bars/definitions.
+
+### 7. Chatbot (Scoped Domain)
+Endpoint: `POST /api/chat` (`src/recsys/chatbot.py`).
+1. `detect_scope()` classifies message into `anime | model | site | mixed | out_of_scope` by keyword/intent rules.
+2. Out-of-scope -> polite refusal (only anime / models-metrics / how-to-use site).
+3. In-scope response assembly:
+   - **site**: explains onboarding/skip, search/detail, scores/explanations, watched scoring, evaluation, theme toggle.
+   - **model/metrics**: reports reranker NDCG@5/10, features, top gain features, baseline eval summary; points to Evaluation page.
+   - **anime**: finds title matches in catalog (`_find_anime_by_text`); if found, returns synopsis snippet and top reranked similar picks via `recommend_for_seed`; else tries optional FAISS semantic search (`_semantic_search`, only when index+encoder available); else gives catalog guidance.
+4. Returns `{scope, answer, cited}`; frontend displays scope tag and message.
+
+## API Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Health + artifact/load status |
+| GET | `/api/home` | Onboarding options + cold-start/skip/region/random recommendations |
+| GET | `/api/anime` | Catalog search/filter/sort/pagination |
+| GET | `/api/anime/{mal_id}` | Anime detail |
+| GET | `/api/recommendations/{mal_id}` | Reranked recommendations for a seed anime |
+| POST | `/api/recommendations/session` | Save session + personalized recs from watched scores |
+| GET | `/api/session/{session_id}` | Inspect in-memory session state |
+| GET | `/api/evaluation` | Reranker/baseline evaluation metrics payload |
+| POST | `/api/chat` | Scoped chatbot response |
+
+## Frontend (UX)
+
+- Bright accent palette (coral/magenta, cyan/teal, amber, violet) with dark/light toggle (`localStorage`, defaults to system preference, dark fallback).
+- Responsive card grids, detail hero, score pills, loading skeletons, empty/error states.
+- Session persistence in browser localStorage; backend session sync for watched/click/search state.
+
+## Run
 
 ```bash
-sudo apt update
-sudo apt install -y docker.io git git-lfs
-sudo systemctl enable --now docker
-sudo usermod -aG docker $USER
-```
-Log out and back in so `docker` works without `sudo`.
-
-### 4. Clone the repo and pull the artifacts
-
-```bash
-git clone <your-repo-url> rec-sys
-cd rec-sys
-git lfs install
-git lfs pull        # downloads artifacts/* (~400 MB)
+uv sync
+uv run uvicorn src.app:app --reload --host 127.0.0.1 --port 8000
+# or
+python main.py
 ```
 
-### 5. Configure the environment
+Open: `http://127.0.0.1:8000`
 
-```bash
-cp .env.example .env
-nano .env           # set CHAT_PROVIDER and GROQ_API_KEY
-```
+## Notes / Assumptions
 
-### 6. Build and run
-
-```bash
-docker build -t anime-recsys .
-docker run -d --name anime-recsys \
-  -p 8000:8000 \
-  --env-file .env \
-  --restart unless-stopped \
-  anime-recsys
-```
-
-Model loading takes ~1–2 minutes on first start.
-
-### 7. Verify
-
-```bash
-curl http://localhost:8000/api/health
-# {"status":"ok","sessions":0}
-```
-
-Open `http://<VM-public-IP>:8000`.
-
-### 8. Deploy an update
-
-```bash
-git pull && git lfs pull
-docker build -t anime-recsys .
-docker rm -f anime-recsys
-docker run -d --name anime-recsys -p 8000:8000 --env-file .env \
-  --restart unless-stopped anime-recsys
-```
-
-## Notes
-
-- `artifacts/` is tracked with **git-lfs** — run `git lfs install && git lfs pull`
-  on any machine that clones the repo.
-- The image deliberately installs **CPU-only torch** (the similarity-matrix pickle
-  stores torch tensors); the CPU index keeps the image ~2 GB smaller than the
-  CUDA wheels.
-- Sessions are in-memory and reset on restart.
-- `.env` is gitignored and never shipped; pass secrets with `--env-file` at
-  `docker run` time.
-
-## Verify locally
-
-```bash
-uv run python smoke_test.py
-```
+- `animes_2969..parquet` has a double-dot filename in artifacts; loader reads it as-is.
+- No explicit region field exists in data. “Regional popular” uses browser locale/geolocation hint mapped to a small genre-popularity proxy and is labeled as approximate; if unavailable, Skip falls back to random 40.
+- `als_model_dec_26.pkl` and `anime_bge_dec_26.index` are present, but runtime ALS/FAISS/embedding dependencies may not be installed; those paths are optional and guarded. Core reranker recommendations work from parquet + LightGBM artifacts.
+- Evaluation values shown are the recorded notebook/artifact results (not recomputed at request time).
+- Chatbot is intentionally scoped: anime, model/metrics, and site usage only.

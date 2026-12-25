@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AniRec — Anime Recommender System</title>
+  <meta name="description" content="Anime recommendations powered by ALS, embeddings, and a LightGBM reranker." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="bg-orb orb-a"></div>
+  <div class="bg-orb orb-b"></div>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand" id="brandHome" role="button" tabindex="0">
+        <div class="brand-mark">AR</div>
+        <div>
+          <div class="brand-name">AniRec</div>
+          <div class="brand-tag">signal-ranked anime discovery</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input id="globalSearch" class="search-input" type="search" placeholder="Search anime title..." autocomplete="off" />
+          <div id="searchResults" class="search-results hidden"></div>
+        </div>
+        <nav class="nav">
+          <button class="nav-btn active" data-view="homeView">Home</button>
+          <button class="nav-btn" data-view="detailView">Recommendations</button>
+          <button class="nav-btn" data-view="evalView">Evaluation</button>
+          <button class="nav-btn" data-view="historyView">My List</button>
+        </nav>
+        <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme" title="Toggle light/dark mode">
+          <span class="theme-icon" id="themeIcon">☾</span>
+          <span class="theme-label" id="themeLabel">Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- HOME VIEW -->
+      <section id="homeView" class="view active">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow">Hybrid Recommender • ALS + Embeddings + LightGBM</p>
+            <h1>Find your next <span class="gradient-text">anime obsession.</span></h1>
+            <p class="hero-sub">Personalized picks powered by collaborative signals, semantic similarity, and a learning-to-rank reranker. Start with your taste — or skip and explore what's popular.</p>
+            <div class="hero-stats" id="heroStats">
+              <div class="stat"><span class="stat-num" id="statCatalog">—</span><span class="stat-label">anime in catalog</span></div>
+              <div class="stat"><span class="stat-num" id="statSeeds">—</span><span class="stat-label">seed profiles ranked</span></div>
+              <div class="stat"><span class="stat-num">0.96</span><span class="stat-label">reranker NDCG@10</span></div>
+            </div>
+          </div>
+          <div class="onboarding-card" id="onboardingCard">
+            <div class="card-header-row">
+              <div>
+                <p class="card-kicker">Cold start</p>
+                <h2>Tell us your vibe</h2>
+                <p class="muted small">Pick a few preferences. We'll tailor the homepage. You can always skip.</p>
+              </div>
+              <button id="skipOnboarding" class="btn btn-ghost">Skip →</button>
+            </div>
+            <div class="form-group">
+              <label class="label">Favorite genres</label>
+              <div id="genreChips" class="chip-wrap"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="label" for="moodSelect">Mood</label>
+                <select id="moodSelect" class="select">
+                  <option value="">Any mood</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="label" for="sourceSelect">Format / source</label>
+                <select id="sourceSelect" class="select">
+                  <option value="">Any source</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="label" for="seedPickInput">Seed anime (optional)</label>
+              <div class="seed-pick-row">
+                <input id="seedPickInput" class="input" type="text" placeholder="Type an anime you love..." autocomplete="off" />
+                <div id="seedPickResults" class="search-results hidden"></div>
+              </div>
+              <div id="selectedSeeds" class="chip-wrap selected-seeds"></div>
+            </div>
+            <div class="form-actions">
+              <button id="getPersonalized" class="btn btn-primary">Get my recommendations</button>
+              <span class="muted small" id="onboardingStatus"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <p class="eyebrow" id="gridEyebrow">Discover</p>
+            <h2 id="gridTitle">Popular anime</h2>
+            <p class="muted" id="gridSubtitle">Browse the catalog. Click an anime to see details and reranked recommendations.</p>
+          </div>
+          <div class="section-controls">
+            <select id="gridGenreFilter" class="select select-sm">
+              <option value="">All genres</option>
+            </select>
+            <select id="gridSort" class="select select-sm">
+              <option value="popularity">Sort: Popularity</option>
+              <option value="title">Sort: Title</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="homeGrid" class="anime-grid">
+          <!-- skeletons -->
+        </div>
+        <div class="grid-footer">
+          <button id="loadMoreBtn" class="btn btn-ghost hidden">Load more</button>
+          <div id="gridCount" class="muted small"></div>
+        </div>
+      </section>
+
+      <!-- DETAIL / RECOMMENDATION VIEW -->
+      <section id="detailView" class="view">
+        <div id="detailEmpty" class="empty-state">
+          <div class="empty-icon">◎</div>
+          <h2>No anime selected yet</h2>
+          <p class="muted">Search or click an anime from Home to see details and LightGBM-reranked recommendations.</p>
+          <button class="btn btn-primary" data-go="homeView">Browse anime</button>
+        </div>
+
+        <div id="detailContent" class="hidden">
+          <button class="back-link" id="backToHome">← Back to browse</button>
+          <div class="detail-layout">
+            <div class="detail-hero">
+              <div class="detail-poster-wrap">
+                <img id="detailImage" class="detail-poster" src="" alt="" />
+                <div class="detail-poster-fallback" id="detailPosterFallback"></div>
+              </div>
+              <div class="detail-info">
+                <p class="eyebrow">Selected anime</p>
+                <h1 id="detailTitle" class="detail-title"></h1>
+                <div class="detail-meta" id="detailMeta"></div>
+                <p id="detailSynopsis" class="detail-synopsis"></p>
+                <div class="detail-actions">
+                  <a id="detailMalLink" class="btn btn-ghost" href="#" target="_blank" rel="noopener">View on MAL ↗</a>
+                  <div class="watched-control">
+                    <label class="label" for="watchedScore">Your score</label>
+                    <div class="score-row">
+                      <input id="watchedScore" type="range" min="1" max="10" value="8" class="range" />
+                      <span id="watchedScoreVal" class="score-badge">8</span>
+                      <button id="markWatchedBtn" class="btn btn-primary btn-sm">Mark watched</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="watchedFeedback" class="muted small"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">LightGBM Reranker</p>
+              <h2>Recommended for you</h2>
+              <p class="muted" id="recSubtitle">Ranked by the reranker using embedding, ALS, metadata, and popularity signals.</p>
+            </div>
+            <div class="section-controls">
+              <label class="label inline">Top N
+                <select id="topNSelect" class="select select-sm">
+                  <option value="5">5</option>
+                  <option value="10" selected>10</option>
+                  <option value="15">15</option>
+                  <option value="20">20</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div id="recMetricsPanel" class="metrics-panel"></div>
+          <div id="recGrid" class="rec-list"></div>
+        </div>
+      </section>
+
+      <!-- EVALUATION VIEW -->
+      <section id="evalView" class="view">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Model quality</p>
+            <h2>Evaluation metrics</h2>
+            <p class="muted">Offline evaluation results from the training notebooks and saved artifacts. Metrics are shown as recorded.</p>
+          </div>
+        </div>
+        <div id="evalContent" class="eval-layout">
+          <div class="skeleton-card"></div>
+        </div>
+      </section>
+
+      <!-- HISTORY / MY LIST VIEW -->
+      <section id="historyView" class="view">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Your session</p>
+            <h2>Watched & history</h2>
+            <p class="muted">Anime you've viewed or rated in this browser session. Ratings feed personalized recommendations.</p>
+          </div>
+          <div class="section-controls">
+            <button id="clearSessionBtn" class="btn btn-ghost">Clear session</button>
+            <button id="refreshPersonalBtn" class="btn btn-primary btn-sm">Refresh personal recs</button>
+          </div>
+        </div>
+        <div class="history-layout">
+          <div>
+            <h3 class="subhead">Watched / rated</h3>
+            <div id="watchedList" class="watched-list"></div>
+          </div>
+          <div>
+            <h3 class="subhead">Recently viewed</h3>
+            <div id="historyList" class="history-list"></div>
+          </div>
+        </div>
+        <div class="section-head" style="margin-top:28px;">
+          <div>
+            <p class="eyebrow">Personalized</p>
+            <h2>Based on what you watched</h2>
+            <p class="muted" id="personalRecSubtitle">Add watched anime with scores to generate personalized recommendations.</p>
+          </div>
+        </div>
+        <div id="personalMetrics" class="metrics-panel"></div>
+        <div id="personalRecGrid" class="rec-list"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div>AniRec — hybrid anime recommender (ALS + BGE embeddings + metadata + LightGBM LambdaRank).</div>
+      <div class="muted">Data/artifacts local to this workspace. Not affiliated with MyAnimeList.</div>
+    </footer>
+  </div>
+
+  <!-- Chatbot widget -->
+  <div class="chatbot" id="chatbot">
+    <button class="chatbot-toggle" id="chatbotToggle" aria-label="Open chat assistant">
+      <span class="chatbot-toggle-icon">✦</span>
+      <span class="chatbot-toggle-text">Ask AniRec</span>
+    </button>
+    <div class="chatbot-panel hidden" id="chatbotPanel">
+      <div class="chatbot-header">
+        <div>
+          <div class="chatbot-title">AniRec Assistant</div>
+          <div class="chatbot-sub">Anime • Models • How to use</div>
+        </div>
+        <button class="chatbot-close" id="chatbotClose" aria-label="Close">×</button>
+      </div>
+      <div class="chatbot-messages" id="chatMessages">
+        <div class="msg msg-bot">
+          <div class="msg-bubble">Hi! I can help with <strong>anime questions</strong>, explain the <strong>recommendation models/metrics</strong>, or show you <strong>how to use this site</strong>. What would you like to know?</div>
+        </div>
+      </div>
+      <div class="chatbot-suggestions" id="chatSuggestions">
+        <button class="suggestion" data-q="How do I use this site?">How to use</button>
+        <button class="suggestion" data-q="How does the LightGBM reranker work?">Model & metrics</button>
+        <button class="suggestion" data-q="Recommend anime similar to Death Note">Similar to Death Note</button>
+      </div>
+      <form class="chatbot-input-row" id="chatForm">
+        <input id="chatInput" class="chat-input" type="text" placeholder="Ask about anime, models, or this site..." autocomplete="off" />
+        <button type="submit" class="chat-send" aria-label="Send">➤</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
