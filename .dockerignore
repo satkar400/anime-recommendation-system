@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+*.egg-info
+.ipynb_checkpoints
+notebook
+logs
+.pytest_cache
+.mypy_cache
+.env
+.env.*
+*.log
+artifacts/

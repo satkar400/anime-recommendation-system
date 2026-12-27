@@ -420,12 +420,18 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .chatbot-toggle:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(255,77,141,0.48); }
 .chatbot-toggle-icon { font-size: 1.1rem; }
 .chatbot-panel {
-  position: absolute; right: 0; bottom: 68px; width: min(400px, calc(100vw - 32px));
+  position: absolute; right: 0; bottom: 68px;
+  width: min(400px, calc(100vw - 32px));
+  height: min(560px, calc(100vh - 120px));
+  min-width: 320px; min-height: 300px;
+  max-width: min(760px, calc(100vw - 24px));
+  max-height: calc(100vh - 110px);
   background: var(--bg-elev); border: 1px solid var(--border); border-radius: 20px;
   box-shadow: 0 20px 60px rgba(0,0,0,0.4); overflow: hidden;
   display: flex; flex-direction: column;
 }
 .chatbot-panel.hidden { display: none !important; }
+.chatbot-panel.resizing { user-select: none; }
 .chatbot-header {
   padding: 16px 18px; background: linear-gradient(135deg, rgba(255,77,141,0.16), rgba(0,212,199,0.08));
   border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -434,7 +440,12 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .chatbot-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
 .chatbot-close { width: 32px; height: 32px; border-radius: 8px; font-size: 1.3rem; color: var(--text-muted); display: grid; place-items: center; }
 .chatbot-close:hover { background: var(--bg-elev-2); color: var(--text); }
-.chatbot-messages { height: 320px; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.chatbot-messages { flex: 1 1 auto; min-height: 140px; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.chatbot-resize-handle { position: absolute; z-index: 5; }
+.chatbot-resize-handle.corner { left: 0; top: 0; width: 18px; height: 18px; cursor: nwse-resize; border-top: 2px solid rgba(255,255,255,0.15); border-left: 2px solid rgba(255,255,255,0.15); border-top-left-radius: 14px; }
+.chatbot-resize-handle.edge-left { left: 0; top: 18px; bottom: 18px; width: 8px; cursor: ew-resize; }
+.chatbot-resize-handle.edge-top { top: 0; left: 18px; right: 18px; height: 8px; cursor: ns-resize; }
+.chatbot-panel:hover .chatbot-resize-handle.corner { border-color: rgba(0,212,199,0.55); }
 .msg { display: flex; }
 .msg-user { justify-content: flex-end; }
 .msg-bubble {
@@ -503,6 +514,8 @@ tr:hover td { background: rgba(255,255,255,0.02); }
   .rec-card { grid-template-columns: 1fr; }
   .rec-poster, .rec-poster-fallback { width: 140px; min-height: 200px; }
   .hero-stats { gap: 18px; }
-  .chatbot { right: 14px; bottom: 14px; }
+  .chatbot { right: 10px; bottom: 10px; }
+  .chatbot-panel { width: min(96vw, 420px); height: min(70vh, 620px); max-width: calc(100vw - 20px); right: 0; }
+  .chatbot-resize-handle.edge-left, .chatbot-resize-handle.edge-top, .chatbot-resize-handle.corner { display: none; }
   .nav-btn { padding: 8px 10px; font-size: 0.8rem; }
 }

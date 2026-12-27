@@ -92,6 +92,7 @@
             </div>
             <div class="form-actions">
               <button id="getPersonalized" class="btn btn-primary">Get my recommendations</button>
+              <button id="resetOnboarding" class="btn btn-ghost" type="button">Reset</button>
               <span class="muted small" id="onboardingStatus"></span>
             </div>
           </div>
@@ -205,8 +206,12 @@
             <p class="eyebrow">Your session</p>
             <h2>Watched & history</h2>
             <p class="muted">Anime you've viewed or rated in this browser session. Ratings feed personalized recommendations.</p>
+            <p class="muted small" id="sessionDataStatus"></p>
           </div>
           <div class="section-controls">
+            <button id="exportRatingsBtn" class="btn btn-ghost btn-sm" type="button">Export ratings</button>
+            <button id="importRatingsBtn" class="btn btn-ghost btn-sm" type="button">Import ratings</button>
+            <input id="importRatingsInput" type="file" accept="application/json,.json" class="hidden" />
             <button id="clearSessionBtn" class="btn btn-ghost">Clear session</button>
             <button id="refreshPersonalBtn" class="btn btn-primary btn-sm">Refresh personal recs</button>
           </div>
@@ -245,7 +250,10 @@
       <span class="chatbot-toggle-icon">✦</span>
       <span class="chatbot-toggle-text">Ask AniRec</span>
     </button>
-    <div class="chatbot-panel hidden" id="chatbotPanel">
+    <div class="chatbot-panel hidden" id="chatbotPanel" aria-label="AniRec assistant window">
+      <div class="chatbot-resize-handle edge-left" id="chatResizeLeft" title="Resize"></div>
+      <div class="chatbot-resize-handle edge-top" id="chatResizeTop" title="Resize"></div>
+      <div class="chatbot-resize-handle corner" id="chatResizeCorner" title="Resize"></div>
       <div class="chatbot-header">
         <div>
           <div class="chatbot-title">AniRec Assistant</div>

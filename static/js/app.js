@@ -46,6 +46,28 @@
     saveJSON('anirec_searches', state.searchHistory.slice(-100));
   }
 
+  function getExcludedIds() {
+    // Rated/watched anime should not be suggested again.
+    return new Set((state.watched || []).map(w => Number(w.mal_id)).filter(Number.isFinite));
+  }
+
+  function scrollToResults() {
+    const target = document.getElementById('gridEyebrow') || document.getElementById('homeGrid');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function scrollToDetailRecs() {
+    const target = document.querySelector('#detailContent .section-head') || document.getElementById('recGrid');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function setSessionStatus(msg, isError=false) {
+    const el = $('#sessionDataStatus');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.style.color = isError ? 'var(--accent)' : '';
+  }
+
   // ---------- Theme ----------
   function initTheme() {
     const saved = localStorage.getItem('anirec_theme');
@@ -136,19 +158,43 @@
     gf.innerHTML = '<option value="">All genres</option>' + genres.slice(0,30).map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
   }
 
+  function resetOnboardingForm() {
+    state.selectedGenres.clear();
+    state.selectedSeed = null;
+    $$('#genreChips .chip').forEach(ch => ch.classList.remove('active'));
+    $('#moodSelect').value = '';
+    $('#sourceSelect').value = '';
+    $('#seedPickInput').value = '';
+    $('#seedPickResults').classList.add('hidden');
+    $('#seedPickResults').innerHTML = '';
+    renderSelectedSeeds();
+    $('#onboardingStatus').textContent = 'Form reset.';
+  }
+
   async function submitOnboarding() {
     const genres = Array.from(state.selectedGenres).join(',');
     const mood = $('#moodSelect').value;
     const source = $('#sourceSelect').value;
     $('#onboardingStatus').textContent = 'Personalizing...';
     try {
-      const params = new URLSearchParams({ seed_genres: genres, seed_mood: mood, seed_source: source, limit: '40' });
+      const params = new URLSearchParams({
+        seed_genres: genres,
+        seed_mood: mood,
+        seed_source: source,
+        session_id: state.sessionId,
+        exclude: Array.from(getExcludedIds()).join(','),
+        limit: '40'
+      });
       const data = await api('/api/home?' + params.toString());
-      renderGrid(data.items || [], data.label || 'Personalized picks', 'For you');
-      $('#onboardingStatus').textContent = `Showing ${data.items?.length || 0} picks.`;
-      // if a seed anime was selected, also jump to its recommendations
+      const items = (data.items || []).filter(a => !getExcludedIds().has(Number(a.mal_id)));
+      renderGrid(items, data.label || 'Personalized picks', 'For you');
+      $('#onboardingStatus').textContent = `Showing ${items.length} picks.`;
+      // if a seed anime was selected, jump to its recommendations; otherwise scroll to home results
       if (state.selectedSeed) {
         await openAnime(state.selectedSeed.mal_id);
+        scrollToDetailRecs();
+      } else {
+        scrollToResults();
       }
     } catch (e) {
       $('#onboardingStatus').textContent = 'Could not personalize: ' + e.message;
@@ -167,24 +213,26 @@
     } catch (e) { /* permission denied or unavailable - fallback to locale */ }
 
     try {
-      const params = new URLSearchParams({ skip: 'true', region: region || '', limit: '40' });
+      const params = new URLSearchParams({ skip: 'true', region: region || '', session_id: state.sessionId, exclude: Array.from(getExcludedIds()).join(','), limit: '40' });
       const data = await api('/api/home?' + params.toString());
-      let items = data.items || [];
+      let items = (data.items || []).filter(a => !getExcludedIds().has(Number(a.mal_id)));
       let label = data.label || 'Popular anime';
       let eyebrow = region ? `Popular near ${region}` : 'Popular picks';
       if (!items.length) {
-        items = data.random_fallback || state.homeRandomFallback || [];
+        items = (data.random_fallback || state.homeRandomFallback || []).filter(a => !getExcludedIds().has(Number(a.mal_id)));
         label = 'Random picks from the catalog';
         eyebrow = 'Fallback';
       }
       renderGrid(items, label, eyebrow);
       $('#onboardingStatus').textContent = region ? `Used region hint: ${region}.` : 'No location permission; showing global popular picks.';
+      scrollToResults();
     } catch (e) {
       // final fallback: random local
-      const fallback = state.homeRandomFallback || [];
+      const fallback = (state.homeRandomFallback || []).filter(a => !getExcludedIds().has(Number(a.mal_id)));
       if (fallback.length) {
         renderGrid(fallback, 'Random picks from the catalog', 'Fallback');
         $('#onboardingStatus').textContent = 'Showing random fallback picks.';
+        scrollToResults();
       } else {
         $('#onboardingStatus').textContent = 'Could not load fallback: ' + e.message;
       }
@@ -224,19 +272,20 @@
     $('#homeGrid').innerHTML = Array.from({length: count}).map(() => `<div class="skeleton"></div>`).join('');
   }
   function renderGrid(items, label, eyebrow) {
-    state.catalog = items;
+    const filtered = (items || []).filter(a => !getExcludedIds().has(Number(a.mal_id)));
+    state.catalog = filtered;
     $('#gridTitle').textContent = label || 'Anime';
     $('#gridEyebrow').textContent = eyebrow || 'Discover';
-    $('#gridSubtitle').textContent = items.length ? 'Click an anime to see details and reranked recommendations.' : 'No results. Try different filters or skip to see popular picks.';
+    $('#gridSubtitle').textContent = filtered.length ? 'Click an anime to see details and reranked recommendations.' : 'No results. Try different filters, reset/skip, or import different ratings.';
     const grid = $('#homeGrid');
-    if (!items.length) {
+    if (!filtered.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon">◌</div><h2>No anime found</h2><p class="muted">Try a different search/filter, or use Skip for popular picks.</p></div>`;
       $('#gridCount').textContent = '';
       return;
     }
-    grid.innerHTML = items.map(a => animeCard(a)).join('');
+    grid.innerHTML = filtered.map(a => animeCard(a)).join('');
     $$('.anime-card', grid).forEach(card => card.addEventListener('click', () => openAnime(Number(card.dataset.id))));
-    $('#gridCount').textContent = `Showing ${items.length} anime`;
+    $('#gridCount').textContent = `Showing ${filtered.length} anime`;
   }
   function animeCard(a) {
     const genres = esc(trunc(a.genres || 'Unknown genre', 42));
@@ -264,7 +313,7 @@
     try {
       const params = new URLSearchParams({ q, genre, sort, limit: String(state.limit), offset: String(offset) });
       const data = await api('/api/anime?' + params.toString());
-      const items = data.items || [];
+      const items = (data.items || []).filter(a => !getExcludedIds().has(Number(a.mal_id)));
       if (append) {
         state.catalog = state.catalog.concat(items);
       } else {
@@ -329,11 +378,13 @@
     const topN = Number($('#topNSelect').value || 10);
     $('#recGrid').innerHTML = Array.from({length:3}).map(()=>`<div class="skeleton-card"></div>`).join('');
     try {
-      const data = await api(`/api/recommendations/${malId}?top_n=${topN}`);
+      const exclude = Array.from(getExcludedIds()).join(',');
+      const data = await api(`/api/recommendations/${malId}?top_n=${topN}&session_id=${encodeURIComponent(state.sessionId)}&exclude=${encodeURIComponent(exclude)}`);
       state.currentRecs = data;
+      const recs = (data.recommendations || []).filter(r => !getExcludedIds().has(Number(r.mal_id)));
       renderMetricsPanel(data.metrics, data.seed?.title || null);
-      renderRecList(data.recommendations || [], 'seed');
-      $('#recSubtitle').textContent = `Top ${data.recommendations?.length || 0} reranked picks for "${data.seed?.title || 'this anime'}" using LightGBM over embedding/ALS/metadata signals.`;
+      renderRecList(recs, 'seed');
+      $('#recSubtitle').textContent = `Top ${recs.length} reranked picks for "${data.seed?.title || 'this anime'}" using LightGBM over embedding/ALS/metadata signals.`;
     } catch (e) {
       $('#recGrid').innerHTML = `<div class="empty-state"><h2>Could not load recommendations</h2><p class="muted">${esc(e.message)}</p></div>`;
     }
@@ -434,10 +485,14 @@
     persistSession();
     syncSessionToBackend();
     renderHistoryView();
+    // Refresh visible recommendations so rated items disappear immediately.
+    if (state.currentAnime) loadRecommendations(state.currentAnime.mal_id);
+    if ($('#historyView').classList.contains('active')) loadPersonalRecs();
   }
   function removeWatched(malId) {
     state.watched = state.watched.filter(w => Number(w.mal_id) !== Number(malId));
     persistSession(); syncSessionToBackend(); renderHistoryView();
+    if (state.currentAnime) loadRecommendations(state.currentAnime.mal_id);
   }
   function pushHistory(anime) {
     const entry = { mal_id: Number(anime.mal_id), title: anime.title || '', image_url: anime.image_url || '', genres: anime.genres || '' };
@@ -452,13 +507,19 @@
         method: 'POST',
         body: JSON.stringify({
           session_id: state.sessionId,
-          watched: state.watched.map(w => ({ mal_id: Number(w.mal_id), score: Number(w.score) })),
+          watched: state.watched.map(w => ({ mal_id: Number(w.mal_id), score: Number(w.score), title: w.title || '' })),
           clicked_ids: state.clickedIds.slice(0, 200),
           search_history: state.searchHistory.slice(0, 100),
-          top_n: 10
+          top_n: 10,
+          exclude_ids: Array.from(getExcludedIds())
         })
       });
-    } catch (e) { /* local persistence still works */ }
+      return true;
+    } catch (e) {
+      // Local persistence still works even if backend session is unavailable.
+      console.warn('Session sync failed:', e);
+      return false;
+    }
   }
 
   function renderHistoryView() {
@@ -511,15 +572,17 @@
         method: 'POST',
         body: JSON.stringify({
           session_id: state.sessionId,
-          watched: state.watched.map(w => ({ mal_id: Number(w.mal_id), score: Number(w.score) })),
+          watched: state.watched.map(w => ({ mal_id: Number(w.mal_id), score: Number(w.score), title: w.title || '' })),
           clicked_ids: state.clickedIds.slice(0, 200),
           search_history: state.searchHistory.slice(0, 100),
-          top_n: 10
+          top_n: 10,
+          exclude_ids: Array.from(getExcludedIds())
         })
       });
       renderPersonalMetrics(data.metrics, data.watched || []);
-      renderPersonalRecList(data.recommendations || []);
-      $('#personalRecSubtitle').textContent = `Based on ${state.watched.length} watched/rated title(s). Recommendations update when you add scores.`;
+      const recs = (data.recommendations || []).filter(r => !getExcludedIds().has(Number(r.mal_id)));
+      renderPersonalRecList(recs);
+      $('#personalRecSubtitle').textContent = `Based on ${state.watched.length} watched/rated title(s). Rated titles are excluded from suggestions.`;
     } catch (e) {
       grid.innerHTML = `<div class="empty-state"><h2>Could not load personalized recs</h2><p class="muted">${esc(e.message)}</p></div>`;
     }
@@ -539,7 +602,7 @@
   }
   function renderPersonalRecList(recs) {
     const grid = $('#personalRecGrid');
-    if (!recs.length) { grid.innerHTML = `<div class="empty-mini">No personalized recommendations yet.</div>`; return; }
+    if (!recs.length) { grid.innerHTML = `<div class="empty-mini">No personalized recommendations yet. Rated titles are excluded automatically.</div>`; return; }
     // reuse rec card renderer but target this grid
     grid.innerHTML = recs.map((r, i) => recCard(r, i + 1, 'personal')).join('');
     $$('.rec-open', grid).forEach(el => el.addEventListener('click', () => openAnime(Number(el.dataset.id))));
@@ -548,6 +611,106 @@
       addWatched({ mal_id: Number(el.dataset.id), title: el.dataset.title, image_url: el.dataset.img }, 8);
       el.textContent = '✓ Added'; el.disabled = true;
     }));
+  }
+
+  // ---------- Export / Import ratings ----------
+  function exportRatings() {
+    const payload = {
+      schema: 'anirec.ratings.v1',
+      exported_at: new Date().toISOString(),
+      session_id: state.sessionId,
+      watched: state.watched.map(w => ({ mal_id: Number(w.mal_id), score: Number(w.score), title: w.title || '', image_url: w.image_url || '' })),
+      history: state.history.slice(0, 100),
+      clicked_ids: state.clickedIds.slice(0, 200),
+      search_history: state.searchHistory.slice(0, 100)
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const date = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `anirec-ratings-${date}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setSessionStatus(`Exported ${payload.watched.length} rating(s).`);
+  }
+
+  function normalizeImportedWatched(rawItems) {
+    const valid = [];
+    let invalid = 0;
+    for (const item of (rawItems || [])) {
+      const malId = Number(item?.mal_id ?? item?.id ?? item?.anime_id);
+      const score = Number(item?.score ?? item?.rating);
+      if (!Number.isFinite(malId) || malId <= 0 || !Number.isFinite(score)) {
+        invalid += 1;
+        continue;
+      }
+      valid.push({
+        mal_id: Math.trunc(malId),
+        score: Math.max(1, Math.min(10, score)),
+        title: typeof item?.title === 'string' ? item.title : '',
+        image_url: typeof item?.image_url === 'string' ? item.image_url : ''
+      });
+    }
+    // Merge by mal_id, keeping last occurrence from file.
+    const merged = new Map();
+    for (const item of valid) merged.set(item.mal_id, item);
+    return { items: Array.from(merged.values()), invalid };
+  }
+
+  async function importRatingsFromFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('Invalid JSON file.');
+      }
+
+      // Accept either a full export payload or a plain ratings array.
+      const rawWatched = Array.isArray(parsed) ? parsed
+        : Array.isArray(parsed?.watched) ? parsed.watched
+        : Array.isArray(parsed?.ratings) ? parsed.ratings
+        : null;
+      if (!rawWatched) throw new Error('JSON must contain a watched/ratings array.');
+
+      const { items, invalid } = normalizeImportedWatched(rawWatched);
+      if (!items.length) throw new Error('No valid ratings found. Expected objects with mal_id and score (1-10).');
+
+      // Merge imported ratings into existing local state (imported wins).
+      const byId = new Map(state.watched.map(w => [Number(w.mal_id), w]));
+      for (const item of items) byId.set(Number(item.mal_id), { ...(byId.get(Number(item.mal_id)) || {}), ...item });
+      state.watched = Array.from(byId.values());
+
+      if (Array.isArray(parsed?.history)) {
+        const seen = new Set(state.history.map(h => Number(h.mal_id)));
+        for (const h of parsed.history) {
+          const id = Number(h?.mal_id);
+          if (!Number.isFinite(id) || seen.has(id)) continue;
+          seen.add(id);
+          state.history.push({ mal_id: id, title: h?.title || '', image_url: h?.image_url || '', genres: h?.genres || '' });
+        }
+        state.history = state.history.slice(0, 60);
+      }
+
+      persistSession();
+      const synced = await syncSessionToBackend();
+      renderHistoryView();
+      await loadPersonalRecs();
+      // Refresh current recs/home grid so imported watched titles are excluded.
+      if (state.currentAnime) await loadRecommendations(state.currentAnime.mal_id);
+      setSessionStatus(`Imported ${items.length} rating(s)${invalid ? `, skipped ${invalid} invalid` : ''}.${synced ? '' : ' (saved locally; server sync unavailable)'}`);
+    } catch (e) {
+      console.error('Import failed:', e);
+      setSessionStatus(`Import failed: ${e.message}`, true);
+    } finally {
+      const input = $('#importRatingsInput');
+      if (input) input.value = '';
+    }
   }
 
   // ---------- Evaluation ----------
@@ -778,6 +941,61 @@
     }));
   }
 
+  function wireChatResize() {
+    const panel = $('#chatbotPanel');
+    if (!panel) return;
+    const minW = 320, minH = 300;
+    const getMaxW = () => Math.min(760, window.innerWidth - 24);
+    const getMaxH = () => Math.min(820, window.innerHeight - 110);
+
+    const saved = loadJSON('anirec_chat_size', null);
+    if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
+      panel.style.width = Math.max(minW, Math.min(saved.width, getMaxW())) + 'px';
+      panel.style.height = Math.max(minH, Math.min(saved.height, getMaxH())) + 'px';
+    }
+
+    function startResize(e, mode) {
+      if (window.innerWidth <= 560) return; // keep mobile layout stable
+      e.preventDefault();
+      const rect = panel.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startW = rect.width;
+      const startH = rect.height;
+      panel.classList.add('resizing');
+
+      function onMove(ev) {
+        const dx = startX - ev.clientX; // dragging left increases width
+        const dy = startY - ev.clientY; // dragging up increases height
+        let newW = startW;
+        let newH = startH;
+        if (mode === 'left' || mode === 'corner') newW = Math.max(minW, Math.min(startW + dx, getMaxW()));
+        if (mode === 'top' || mode === 'corner') newH = Math.max(minH, Math.min(startH + dy, getMaxH()));
+        panel.style.width = newW + 'px';
+        panel.style.height = newH + 'px';
+      }
+      function onUp() {
+        panel.classList.remove('resizing');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        const rect2 = panel.getBoundingClientRect();
+        saveJSON('anirec_chat_size', { width: Math.round(rect2.width), height: Math.round(rect2.height) });
+      }
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
+
+    $('#chatResizeCorner')?.addEventListener('pointerdown', (e) => startResize(e, 'corner'));
+    $('#chatResizeLeft')?.addEventListener('pointerdown', (e) => startResize(e, 'left'));
+    $('#chatResizeTop')?.addEventListener('pointerdown', (e) => startResize(e, 'top'));
+    window.addEventListener('resize', () => {
+      const rect = panel.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      panel.style.width = Math.max(minW, Math.min(rect.width, getMaxW())) + 'px';
+      panel.style.height = Math.max(minH, Math.min(rect.height, getMaxH())) + 'px';
+    });
+  }
+
   function appendChat(role, text, scope=null) {
     const box = $('#chatMessages');
     const div = document.createElement('div');
@@ -819,6 +1037,7 @@
 
     $('#skipOnboarding').addEventListener('click', skipOnboarding);
     $('#getPersonalized').addEventListener('click', submitOnboarding);
+    $('#resetOnboarding').addEventListener('click', resetOnboardingForm);
     $('#gridGenreFilter').addEventListener('change', () => loadCatalog(false));
     $('#gridSort').addEventListener('change', () => loadCatalog(false));
     $('#loadMoreBtn').addEventListener('click', () => loadCatalog(true));
@@ -831,20 +1050,25 @@
       const score = Number($('#watchedScore').value || 8);
       addWatched(state.currentAnime, score);
       $('#watchedFeedback').textContent = `Saved "${state.currentAnime.title}" as watched (score ${score}/10). Personalized recs updated.`;
-      // refresh personal recs if on that view later
     });
 
-    $('#clearSessionBtn').addEventListener('click', () => {
+    $('#clearSessionBtn').addEventListener('click', async () => {
       if (!confirm('Clear watched list and history for this session?')) return;
       state.watched = []; state.history = []; state.clickedIds = []; state.searchHistory = [];
-      persistSession(); syncSessionToBackend(); renderHistoryView();
+      persistSession(); await syncSessionToBackend(); renderHistoryView();
       $('#personalRecGrid').innerHTML = ''; $('#personalMetrics').innerHTML = '';
+      setSessionStatus('Session cleared.');
+      if (state.currentAnime) loadRecommendations(state.currentAnime.mal_id);
     });
     $('#refreshPersonalBtn').addEventListener('click', loadPersonalRecs);
+    $('#exportRatingsBtn').addEventListener('click', exportRatings);
+    $('#importRatingsBtn').addEventListener('click', () => $('#importRatingsInput').click());
+    $('#importRatingsInput').addEventListener('change', (e) => importRatingsFromFile(e.target.files?.[0]));
 
     wireSearch();
     wireSeedPick();
     wireChat();
+    wireChatResize();
   }
 
   async function init() {
@@ -852,8 +1076,11 @@
     wireUI();
     renderHistoryView();
     await initHome();
-    // if there are watched items, pre-sync
-    if (state.watched.length) syncSessionToBackend();
+    // if there are watched items, pre-sync so backend excludes them immediately
+    if (state.watched.length) {
+      await syncSessionToBackend();
+      loadPersonalRecs();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

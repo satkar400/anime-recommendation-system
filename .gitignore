@@ -19,5 +19,15 @@ logs/
 .vscode/
 .idea/
 .DS_Store
-artifacts/
 scope.md
+
+artifacts/*
+!artifacts/.gitkeep
+!artifacts/reranker_metadata.json
+
+*.parquet
+*.pkl
+*.index
+*.bin
+*.pt
+*.onnx

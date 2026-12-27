@@ -1,43 +1,29 @@
-'''
--------------------------------
-EXCEPTION HANDLING
--------------------------------
-'''
+"""Custom exception helpers with contextual logging."""
 
-# Dependenceies
+from __future__ import annotations
+
+import logging
 import sys
-from .logging import logger
 from pathlib import Path
 
-# Custom Exception Class
+logger = logging.getLogger("anirec")
+
+
 class CustomException(Exception):
+    """Exception that includes source file/line context when available."""
 
-  # Extracting error details from sys
-  def __init__(self, error_message, error_detail: sys):
-    _, _, tb = error_detail.exc_info()
-
-    if tb:
-      file_name = Path(tb.tb_frame.f_code.co_filename).relative_to(Path.cwd())
-      line_no = tb.tb_lineno
-      message = (
-          f"Error occurred in script [{file_name}] "
-          f"at line [{line_no}] : {error_message}"
-          )
-    else:
-      message = str(error_message)
-
-    # Passing the "message" to parent class (Exception)
-    super().__init__(message)
-    logger.info(message)
-
-
-logger.info("----- Custom Exception Initiated -----")
-
-
-# To run the file : python -m src.utils.exception
-# if __name__ == '__main__':
-#     try :
-#        a = 0
-#        c = 5/a
-#     except Exception as e:
-#        raise CustomException(e,sys)
+    def __init__(self, error_message: object, error_detail: sys | None = None):
+        detail = error_detail or sys
+        _, _, tb = detail.exc_info()
+        if tb:
+            try:
+                file_name = Path(tb.tb_frame.f_code.co_filename).resolve().relative_to(Path.cwd().resolve())
+            except Exception:
+                file_name = Path(tb.tb_frame.f_code.co_filename).name
+            line_no = tb.tb_lineno
+            message = f"Error occurred in script [{file_name}] at line [{line_no}]: {error_message}"
+        else:
+            message = str(error_message)
+        super().__init__(message)
+        # Log as error with traceback context when raised from an except block.
+        logger.error(message, exc_info=tb is not None)

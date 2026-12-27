@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: anirec
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: ARTIFACTS_DIR
+        value: /app/artifacts
+      - key: LOG_LEVEL
+        value: INFO
+      - key: HF_REPO_TYPE
+        value: dataset
+      - key: AUTO_DOWNLOAD_ARTIFACTS
+        value: "true"
+      - key: ENABLE_ALS
+        value: "false"
+      - key: ENABLE_FAISS
+        value: "false"
+      - key: HF_REPO_ID
+        sync: false
+      - key: HF_TOKEN
+        sync: false
