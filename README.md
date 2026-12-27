@@ -3,6 +3,10 @@
 Hybrid anime recommender with a FastAPI inference layer and a vanilla-JS frontend.  
 Recommendations are produced from precomputed candidate signals (ALS / embedding / metadata / popularity) and ranked by a **LightGBM LambdaRank reranker**.
 
+## Live Demo
+
+- **Deployed App:** [View Live on Render](https://anirec-i9ak.onrender.com/)
+
 ## Architecture
 
 ```text
@@ -196,122 +200,28 @@ python main.py
 
 Open: `http://127.0.0.1:8000`
 
-## Environment Variables
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `HF_REPO_ID` | unset | Hugging Face repo containing the artifacts (`owner/name`); required when local files are missing |
-| `HF_REPO_TYPE` | `dataset` | Hugging Face repo type (`dataset` or `model`) |
-| `HF_TOKEN` | unset | Access token; required only for private Hugging Face repos |
-| `HF_REVISION` | unset | Optional repo revision/branch/tag |
-| `HF_ARTIFACTS_SUBDIR` | unset | Optional subfolder inside the repo containing the artifact files |
-| `AUTO_DOWNLOAD_ARTIFACTS` | `true` | Download missing required artifacts from Hugging Face on startup; `false` forces local-only mode |
-| `ARTIFACTS_DIR` | `artifacts` (`/app/artifacts` in container) | Local destination directory for artifacts |
-| `HOST` | `127.0.0.1` (`0.0.0.0` in container / on Render) | Uvicorn bind host |
-| `PORT` | `8000` local (`10000` container default; injected by Render) | Uvicorn bind port |
-| `LOG_LEVEL` | `INFO` | Python logging verbosity (`DEBUG`/`INFO`/`WARNING`/`ERROR`) |
-| `LOG_TO_FILE` | `false` | Also write logs under `LOG_DIR` when `true` |
-| `LOG_DIR` | `./logs` | Directory for optional file logs |
-| `ENABLE_ALS` | `false` | Lazy-load and optionally download `als_model_dec_26.pkl` (~311 MB, needs `implicit`) |
-| `ENABLE_FAISS` | `false` | Lazy-load/download `anime_bge_dec_26.index` (~31 MB) and BGE embedder for semantic chatbot search |
-| `LOAD_EMBED_MODEL` | `false` | Lazy-load the sentence-transformer independently of `ENABLE_FAISS` |
-| `EMBED_MODEL_NAME` | `BAAI/bge-base-en-v1.5` | Sentence-transformer model name |
-
-Legacy aliases `LOAD_ALS_MODEL`, `LOAD_FAISS_INDEX`, and `ENABLE_SEMANTIC_SEARCH` are still accepted.
-
-## Setup: Hugging Face Artifacts, GitHub, and Automatic Download
-
-### 1. Upload artifacts to a Hugging Face repository
-
-1. On Hugging Face, create a **Dataset** repo (default) or a **Model** repo. Note the repo ID in `owner/name` format.
-2. Upload these 7 required files (~17 MB total) to the repo root, preserving exact filenames:
-   - `anime_data.parquet`
-   - `top30_for_10333_animes.parquet`
-   - `animes_2969..parquet` (double dot is intentional)
-   - `animes_7359.parquet`
-   - `lgb_reranker_model.txt`
-   - `reranker_metadata.json`
-   - `id_mappings.pkl`
-3. Optional heavy files `als_model_dec_26.pkl` (311 MB), `anime_bge_dec_26.index` (31 MB), and `embedding_recommendations.parquet` (11 MB) do not need to be uploaded unless you enable ALS/FAISS. If your files live in a subfolder, set `HF_ARTIFACTS_SUBDIR`; if the repo is private, create a read token and set `HF_TOKEN`.
-4. Set `HF_REPO_ID` to your repo ID and `HF_REPO_TYPE` to `dataset` (or `model`).
-
-Binary artifacts are excluded from Git via `.gitignore` (`artifacts/.gitkeep` and `artifacts/reranker_metadata.json` remain tracked).
-
-### 2. Push the code to GitHub
-
-```bash
-git status
-git add .
-git commit -m "Update AniRec app"
-git push origin <branch>
-```
-
-Only code, config, and docs are pushed; no `.parquet`, `.pkl`, `.index`, `.bin`, `.pt`, or `.onnx` binaries.
-
-### 3. Clone and verify automatic artifact download
+### Clone and verify automatic artifact download
 
 ```bash
 git clone <your-github-repo>
 cd anime-recommendation-system
 uv sync
-export HF_REPO_ID=<your-username>/<your-repo>
+source .venv/bin/activate
+export HF_REPO_ID="satkar400/anirec-artifacts"
 export HF_REPO_TYPE=dataset
+python scripts/fetch_artifacts.py
 python main.py
 ```
-
-On startup, `src/app.py` calls `load_artifacts()` in `src/recsys/loader.py`, which checks `ARTIFACTS_DIR` and downloads only missing required files via `huggingface_hub.hf_hub_download`. Existing local files are never re-downloaded. To fetch artifacts before starting the server:
-
-```bash
-python scripts/fetch_artifacts.py
-```
-
-Useful flags: `--artifacts-dir /path`, `--force` (redownload), `--include-optional` (fetch enabled optional files). Verify with `GET /api/health` → `{"ok": true, ...}` and log line `artifact_load_complete`. Set `AUTO_DOWNLOAD_ARTIFACTS=false` for fully offline/local-only operation; missing files then fail with an explicit error naming `ARTIFACTS_DIR` and `HF_REPO_ID`.
-
-If `huggingface_hub` is missing, `HF_REPO_ID` is unset, `HF_TOKEN` is invalid, or the network fails, the app logs a clear error instead of crashing silently; optional model files or libraries failing to load are logged and degrade gracefully.
-
-## Deploy to Render
-
-`render.yaml` defines a single free-tier Docker Blueprint. Render injects `PORT` automatically, and the container CMD binds `0.0.0.0:${PORT:-10000}`.
-
-### Docker Blueprint (recommended)
-
-1. Push the repo to GitHub and connect Render to it.
-2. In the Render Dashboard: **New + → Blueprint** → select the repo and `render.yaml`.
-3. When prompted, set `HF_REPO_ID` to your Hugging Face repo ID; set `HF_TOKEN` if the repo is private (leave blank for public repos).
-4. Deploy and open `/api/health`. On first boot (and after each ephemeral-disk restart), missing artifacts are downloaded into `/app/artifacts`.
-
-Manual Docker setup (without Blueprint): **New + → Web Service → Docker**, Dockerfile `./Dockerfile`, Docker Context `.`, Health Check Path `/api/health`, and env vars from the table above.
-
-### Native Python on Render
-
-1. **New + → Web Service → Python** runtime, connected to the same GitHub repo.
-2. Build Command: `pip install .`
-3. Start Command: `python main.py` (or `uvicorn src.app:app --host 0.0.0.0 --port $PORT`)
-4. Environment variables: `HF_REPO_ID`, `HF_REPO_TYPE`, `HF_TOKEN` (if private), `LOG_LEVEL=INFO`, `AUTO_DOWNLOAD_ARTIFACTS=true`, `ENABLE_ALS=false`, `ENABLE_FAISS=false`. Render sets `PORT` and `RENDER=true`; `main.py` defaults to `0.0.0.0:${PORT:-10000}` on Render.
-
-### Free-tier and memory-saving notes
-
-- Render Free: 512 MB RAM, 0.1 CPU, ephemeral filesystem, 15-minute idle spin-down. Core artifact loading uses roughly 188 MB RSS; downloading ~17 MB on cold start adds a few seconds.
-- Leave `ENABLE_ALS=false` and `ENABLE_FAISS=false`: ALS (311 MB), FAISS (31 MB), and the BGE embedder can exceed the 512 MB limit.
-- Keep `LOG_TO_FILE=false` on ephemeral filesystems and run a single worker (each worker loads its own artifact copy).
-- `SESSIONS` is in-memory and resets on restart/scale; browser `localStorage` re-syncs via `/api/recommendations/session` on load, and ratings can be exported/imported as JSON.
 
 ## Local Docker
 
 ```bash
 docker build -t anirec .
 docker run --rm -p 10000:10000 \
-  -e HF_REPO_ID=<your-username>/<your-repo> \
+  -e HF_REPO_ID="satkar400/anirec-artifacts" \
   -e HF_REPO_TYPE=dataset \
   anirec
 ```
 
 Open `http://127.0.0.1:10000`. The image contains no artifacts; they download into `/app/artifacts` at startup. Override `PORT` for other hosts (e.g. `PORT=8080`).
-
-## Notes / Assumptions
-
-- `animes_2969..parquet` has a double-dot filename in artifacts; loader reads it as-is.
-- No explicit region field exists in data. “Regional popular” uses browser locale/geolocation hint mapped to a small genre-popularity proxy and is labeled as approximate; if unavailable, Skip falls back to random 40.
-- Core reranker recommendations work from parquet + LightGBM artifacts; ALS/FAISS/embedding paths are optional and guarded.
-- Evaluation values shown are the recorded notebook/artifact results (not recomputed at request time).
-- Chatbot is intentionally scoped: anime, model/metrics, and site usage only.
