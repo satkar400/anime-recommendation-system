@@ -92,12 +92,12 @@ def _normalize_watched_items(items: list[Any]) -> list[dict[str, Any]]:
 async def lifespan(app: FastAPI):
     """Load artifacts on startup."""
     artifacts = load_artifacts()
-    logger.info(
-        "artifacts_loaded catalog=%s seeds=%s artifacts_dir=%s",
-        artifacts.anime.height,
-        len(artifacts.all_seed_ids),
-        get_artifacts_dir(),
-    )
+    # logger.info(
+        # "artifacts_loaded catalog=%s seeds=%s artifacts_dir=%s",
+        # artifacts.anime.height,
+        # len(artifacts.all_seed_ids),
+        # get_artifacts_dir(),
+    # )
     yield
 
 
@@ -182,7 +182,7 @@ def list_anime(
     for r in rows:
         r["mal_id"] = int(r["mal_id"])
         r["synopsis"] = (r.get("synopsis") or "")[:280]
-    logger.info("anime_list q=%r genre=%r source=%r sort=%s total=%s returned=%s", q, genre, source, sort, total, len(rows))
+    # logger.info("anime_list q=%r genre=%r source=%r sort=%s total=%s returned=%s", q, genre, source, sort, total, len(rows))
     return {"items": rows, "total": total, "offset": offset, "limit": limit}
 
 
@@ -309,7 +309,7 @@ def home(
             out.append(rr)
         return out
 
-    logger.info("home mode=%s region=%s excluded=%s returned=%s", mode, region, len(excluded), len(items))
+    # logger.info("home mode=%s region=%s excluded=%s returned=%s", mode, region, len(excluded), len(items))
     return {
         "mode": mode,
         "label": label,
@@ -357,7 +357,7 @@ def recommendations_for_session(payload: SessionPayload):
     result = recommend_for_watched(art, watched, top_n=payload.top_n, exclude_ids=excluded)
     result["session_id"] = payload.session_id
     result["excluded_count"] = len(excluded | {w["mal_id"] for w in watched})
-    logger.info("session_recommendations session_id=%s watched=%s returned=%s", payload.session_id, len(watched), len(result.get("recommendations", [])))
+    # logger.info("session_recommendations session_id=%s watched=%s returned=%s", payload.session_id, len(watched), len(result.get("recommendations", [])))
     return result
 
 
@@ -386,7 +386,7 @@ def import_session(payload: ImportRatingsPayload):
         "search_history": [str(x) for x in (payload.search_history or existing.get("search_history", []))[-100:] if str(x).strip()],
     }
     SESSIONS[payload.session_id] = state
-    logger.info("session_import session_id=%s watched=%s merge=%s", payload.session_id, len(watched), payload.merge)
+    # logger.info("session_import session_id=%s watched=%s merge=%s", payload.session_id, len(watched), payload.merge)
     return {"session_id": payload.session_id, "state": state, "imported_count": len(watched)}
 
 
@@ -405,7 +405,7 @@ def chat(payload: ChatPayload):
     if payload.session_id:
         s = SESSIONS.setdefault(payload.session_id, {"watched": [], "clicked_ids": [], "search_history": []})
         s["chat_count"] = int(s.get("chat_count", 0)) + 1
-    logger.info("chat_request session_id=%s msg_len=%s", payload.session_id, len(msg))
+    # logger.info("chat_request session_id=%s msg_len=%s", payload.session_id, len(msg))
     return answer_message(art, msg)
 
 
