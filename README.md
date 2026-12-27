@@ -6,6 +6,7 @@ Recommendations are produced from precomputed candidate signals (ALS / embedding
 ## Live Demo
 
 - **Deployed App:** [View Live on Render](https://anirec-i9ak.onrender.com/)
+- **Docker Image:** [View Image on Docker](https://hub.docker.com/r/satkar400/anirec)
 
 ## Architecture
 
